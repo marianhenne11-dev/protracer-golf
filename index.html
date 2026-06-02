@@ -1,0 +1,105 @@
+import { useState } from 'react';
+import SwingAnalyzer from './SwingAnalyzer';
+import GolfCourse from './GolfCourse';
+import type { PoseShotData } from '../types';
+
+type AnalysisMode = 'range' | 'course';
+
+export default function AnalysisSection() {
+  const [mode, setMode] = useState<AnalysisMode>('range');
+  const [lastSwingData, setLastSwingData] = useState<PoseShotData | null>(null);
+
+  return (
+    <section id="analysis" className="relative min-h-screen bg-black text-white">
+      <div className="absolute top-24 left-1/2 -translate-x-1/2 z-40 flex gap-2 p-1 bg-white/5 backdrop-blur-md rounded-full border border-white/10">
+        <button
+          onClick={() => setMode('range')}
+          className={`px-6 py-2 rounded-full text-sm font-medium transition-all cursor-pointer ${
+            mode === 'range' ? 'bg-white text-black' : 'text-white/60 hover:text-white'
+          }`}
+        >
+          Driving Range
+        </button>
+        <button
+          onClick={() => setMode('course')}
+          className={`px-6 py-2 rounded-full text-sm font-medium transition-all cursor-pointer ${
+            mode === 'course' ? 'bg-white text-black' : 'text-white/60 hover:text-white'
+          }`}
+        >
+          3D Golfplatz
+        </button>
+      </div>
+
+      {mode === 'range' ? (
+        <div className="h-screen pt-32 pb-6 px-6">
+          <div className="h-full grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <SwingAnalyzer 
+              onSwingComplete={(metrics) => {
+                setLastSwingData(metrics);
+              }}
+            />
+
+            <div className="flex flex-col gap-4">
+              <div className="p-6 bg-white/5 rounded-2xl border border-white/10">
+                <h3 className="text-white/40 text-xs uppercase tracking-wider mb-4">Letzter Schwung</h3>
+                {lastSwingData ? (
+                  <div className="grid grid-cols-2 gap-4">
+                    <Metric value={lastSwingData.swingSpeed} unit="mph" label="Ball Speed" />
+                    <Metric value={lastSwingData.hipRotation} unit="°" label="Hüftrotation" />
+                    <Metric value={lastSwingData.shoulderAngle} unit="°" label="Schulterwinkel" />
+                    <Metric value={lastSwingData.impactAngle} unit="°" label="Impact" />
+                  </div>
+                ) : (
+                  <div className="text-white/30 text-sm">Noch kein Schwung analysiert</div>
+                )}
+              </div>
+
+              <div className="flex-1 p-6 bg-white/5 rounded-2xl border border-white/10">
+                <h3 className="text-white/40 text-xs uppercase tracking-wider mb-4">Schwung-Tipps</h3>
+                <div className="space-y-3">
+                  <Tip 
+                    active={lastSwingData ? lastSwingData.hipRotation < 30 : false}
+                    text="Hüftrotation zu gering – drehe die Hüften mehr durch"
+                  />
+                  <Tip 
+                    active={lastSwingData ? lastSwingData.impactAngle > 20 : false}
+                    text="Impact-Winkel zu steil – flacher treffen"
+                  />
+                  <Tip 
+                    active={lastSwingData ? lastSwingData.swingSpeed < 80 : false}
+                    text="Schwunggeschwindigkeit kann erhöht werden"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div id="course">
+          <GolfCourse 
+            courseConfig={{ type: 'parkland', seed: 12345, par: 4, holeLength: 380 }}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Metric({ value, unit, label }: { value: number; unit: string; label: string }) {
+  return (
+    <div className="p-4 bg-black/40 rounded-xl">
+      <div className="text-white text-2xl font-mono font-bold">{value} <span className="text-sm text-white/40">{unit}</span></div>
+      <div className="text-white/40 text-xs mt-1">{label}</div>
+    </div>
+  );
+}
+
+function Tip({ active, text }: { active: boolean; text: string }) {
+  return (
+    <div className={`p-3 rounded-lg text-sm transition-colors ${
+      active ? 'bg-[#ff3366]/20 text-[#ff3366] border border-[#ff3366]/30' : 'bg-white/5 text-white/40'
+    }`}>
+      {text}
+    </div>
+  );
+}

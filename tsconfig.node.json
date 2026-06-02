@@ -1,0 +1,95 @@
+import * as THREE from 'three';
+import type { PoseShotData, BallFlight, PhysicsState } from '../types';
+
+const GRAVITY = 9.81;
+const BALL_MASS = 0.0459;
+const BALL_RADIUS = 0.0213;
+const DRAG_COEFFICIENT = 0.25;
+const LIFT_COEFFICIENT = 0.15;
+const AIR_DENSITY = 1.225;
+
+export function calculateShotFromPose(pose: PoseShotData, aimDirection: number): BallFlight {
+  const smashFactor = 1.45 - (Math.abs(pose.impactAngle) * 0.01);
+  const ballSpeedMps = (pose.swingSpeed * 0.44704) * smashFactor;
+
+  const launchAngleRad = (pose.impactAngle + pose.shoulderAngle * 0.3) * (Math.PI / 180);
+
+  const spin = pose.swingSpeed * 180 + Math.abs(pose.swingPlane) * 50;
+
+  const vx = ballSpeedMps * Math.cos(launchAngleRad) * Math.sin(aimDirection);
+  const vy = ballSpeedMps * Math.sin(launchAngleRad);
+  const vz = ballSpeedMps * Math.cos(launchAngleRad) * Math.cos(aimDirection);
+
+  const carryTime = (2 * vy) / GRAVITY;
+  const carryDistance = vx * carryTime * 1.09361;
+
+  return {
+    initialVelocity: new THREE.Vector3(vx, vy, vz),
+    spin,
+    carryDistance: Math.min(carryDistance, 350),
+    maxHeight: (vy * vy) / (2 * GRAVITY)
+  };
+}
+
+export function updateBallPhysics(
+  state: PhysicsState,
+  deltaTime: number,
+  terrainHeight: number,
+  terrainType: string
+): PhysicsState {
+  const newState = { ...state };
+  const pos = state.position.clone();
+  const vel = state.velocity.clone();
+
+  if (state.isAirborne) {
+    const speed = vel.length();
+    const dragForce = vel.clone().normalize().multiplyScalar(
+      -0.5 * AIR_DENSITY * speed * speed * DRAG_COEFFICIENT * Math.PI * BALL_RADIUS * BALL_RADIUS
+    );
+
+    const liftDirection = new THREE.Vector3(0, 1, 0);
+    const liftForce = liftDirection.multiplyScalar(
+      0.5 * AIR_DENSITY * speed * speed * LIFT_COEFFICIENT * Math.PI * BALL_RADIUS * BALL_RADIUS
+    );
+
+    const gravity = new THREE.Vector3(0, -GRAVITY * BALL_MASS, 0);
+    const totalForce = dragForce.add(liftForce).add(gravity);
+    const acceleration = totalForce.divideScalar(BALL_MASS);
+
+    vel.add(acceleration.multiplyScalar(deltaTime));
+    pos.add(vel.clone().multiplyScalar(deltaTime));
+
+    if (pos.y <= terrainHeight + BALL_RADIUS) {
+      pos.y = terrainHeight + BALL_RADIUS;
+      newState.isAirborne = false;
+      newState.isRolling = true;
+
+      const normal = new THREE.Vector3(0, 1, 0);
+      const bounceDamping = terrainType === 'bunker' ? 0.1 : terrainType === 'rough' ? 0.3 : 0.5;
+      const friction = terrainType === 'bunker' ? 0.9 : terrainType === 'rough' ? 0.6 : 0.3;
+
+      const vDotN = vel.dot(normal);
+      vel.sub(normal.multiplyScalar(vDotN * (1 + bounceDamping)));
+      vel.multiplyScalar(1 - friction);
+    }
+  } else if (state.isRolling) {
+    const rollSpeed = Math.sqrt(vel.x * vel.x + vel.z * vel.z);
+    const friction = terrainType === 'green' ? 0.02 : terrainType === 'fairway' ? 0.15 : terrainType === 'rough' ? 0.4 : 0.8;
+
+    if (rollSpeed < 0.1) {
+      newState.stopped = true;
+      newState.isRolling = false;
+      vel.set(0, 0, 0);
+    } else {
+      vel.x *= (1 - friction * deltaTime);
+      vel.z *= (1 - friction * deltaTime);
+      vel.y = 0;
+      pos.add(vel.clone().multiplyScalar(deltaTime));
+    }
+  }
+
+  newState.position = pos;
+  newState.velocity = vel;
+
+  return newState;
+}
